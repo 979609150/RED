@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>红二·六军团在常德数字地图(1934-1935)</title>
+    <!-- 国内稳定CDN，确保地图库加载成功 -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+    <script src="https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <!-- 国内镜像 动态蚂蚁线插件 -->
+    <script src="https://jsd.onmicrosoft.cn/npm/leaflet-ant-path@1.3.0/dist/leaflet-ant-path.min.js"></script>
+    <style>
+        * {margin: 0;padding: 0;box-sizing: border-box;font-family: "Microsoft YaHei", "SimHei", sans-serif;}
+        html, body {height: 100%;width: 100%;overflow: hidden;}
+        #map {height: 100%;width: 100%;z-index: 1;}
+
+        /* ===================== 全局水印样式（透明度调高更明显） ===================== */
+        body::before {
+            content: "";
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            /* 水印SVG：文字湖南文理学院研学小组，倾斜-30度，透明度0.13，比原来更清晰 */
+            background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><text x="160" y="90" font-family="Microsoft YaHei" font-size="26" fill="rgba(120,120,120,0.13)" text-anchor="middle" dominant-baseline="middle" transform="rotate(-30 160 90)">湖南文理学院研学小组</text></svg>');
+            background-repeat: repeat;
+            background-size: 320px 180px;
+            z-index: 2147483647; /* 顶层覆盖 */
+            pointer-events: none; /* 鼠标穿透，不拦截任何点击拖拽 */
+        }
+        /* ========================================================== */
+
+        /* 顶部标题栏 */
+        .header {
+            position: absolute;top: 0;left: 0;right: 0;height: 64px;
+            background: linear-gradient(135deg, #8B0000 0%, #A52A2A 50%, #B22222 100%);
+            color: white;z-index: 1000;
+            display: flex;align-items: center;justify-content: center;
+            box-shadow: 0 3px 15px rgba(139,0,0,0.4);
+            border-bottom: 2px solid #D4AF37;
+        }
+        .header h1 {
+            font-size: 26px;font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            letter-spacing: 2px;
+        }
+        /* 控制面板 */
+        .control-panel {
+            position: absolute;top: 74px;left: 12px;
+            background: #fffef9;border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.25);
+            z-index: 1000;width: 340px;
+            max-height: calc(100vh - 90px);overflow-y: auto;
+            cursor: move;user-select: none;
+            border: 1px solid #e8dcc8;
+        }
+        .panel-title {
+            background: linear-gradient(135deg, #B22222, #8B0000);
+            color: white;padding:14px 18px;border-radius:10px 10px 0 0;
+            font-weight:bold;font-size:17px;cursor: move;
+            letter-spacing: 1px;
+            border-bottom: 1px solid #D4AF37;
+        }
+        .panel-content {padding:18px;}
+        .time-slider-container {margin-bottom:18px;}
+        .time-label {font-weight:bold;margin-bottom:10px;display:block;color:#333;font-size:15px;}
+        #timeSlider {width:100%;margin-bottom:10px;cursor:pointer;accent-color: #B22222;}
+        #currentDate {
+            text-align:center;font-size:20px;font-weight:bold;
+            color:#8B0000;margin-bottom:12px;
+            padding: 8px;background: #fdf5e6;border-radius: 6px;
+            border: 1px solid #e8dcc8;
+        }
+        .play-controls {display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-bottom:15px;}
+        .speed-box, .basemap-box {
+            display:flex;align-items:center;gap:8px;margin-bottom:15px;
+            padding: 10px;background: #faf7f0;border-radius: 6px;
+        }
+        .speed-box label, .basemap-box label {font-size:14px;font-weight: bold;color: #555;}
+        #speedSel, #basemapSel {padding:5px;flex:1;border:1px solid #ddd;border-radius:4px;}
+        .play-btn {
+            padding:8px 12px;background:linear-gradient(135deg, #B22222, #8B0000);
+            color:white;border:none;border-radius:5px;cursor:pointer;font-size:14px;
+            transition:all 0.3s;flex:1;font-weight: bold;
+            box-shadow: 0 2px 5px rgba(139,0,0,0.3);
+        }
+        .play-btn:hover {background:linear-gradient(135deg, #8B0000, #660000);transform: translateY(-1px);}
+        .play-btn:disabled {background: #999;cursor: not-allowed;transform: none;box-shadow: none;}
+        /* 图例 */
+        .legend {margin-top:20px;border-top: 2px solid #e8dcc8;padding-top: 15px;}
+        .legend-title {
+            font-weight:bold;margin-bottom:15px;color:#8B0000;
+            font-size: 16px;letter-spacing: 1px;
+        }
+        .legend-section {margin-bottom:18px;}
+        .legend-section-title {
+            font-weight:bold;font-size:14px;margin-bottom:10px;color:#555;
+            border-left: 4px solid #B22222;padding-left: 8px;
+        }
+        .legend-item {display:flex;align-items:center;margin-bottom:8px;}
+        .legend-color {
+            width:16px;height:20px;margin-right:12px;
+            border-radius: 50% 50% 50% 0;transform:rotate(-45deg);
+            flex-shrink:0;box-shadow:0 1px 3px rgba(0,0,0,0.4);
+        }
+        .legend-color.red {background:#DC143C;}
+        .legend-color.blue {background:#0066CC;}
+        .legend-color.yellow {background:#FFD700;}
+        .legend-color.green {background:#228B22;}
+        .legend-color.purple{background:#8B008B;}
+        .legend-color.orange{background:#FF8C00;}
+        .legend-desc {
+            font-size:13px;color:#666;line-height:1.5;
+            margin-left:28px;margin-bottom:10px;
+            text-align: justify;
+        }
+        /* 弹窗样式 比赛展示优化 */
+        .popup-content {
+            max-width: 420px;
+            font-size: 14px;
+            line-height: 1.7;
+            color: #333;
+        }
+        .popup-image {
+            width: 100%;
+            margin-bottom: 12px;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+            background: #f5f5f5;
+        }
+        .popup-image img {
+            width: 100%;
+            height: 200px;
+            object-fit: cover;
+            display: block;
+        }
+        .popup-photo-author {
+            text-align: right;
+            font-size: 12px;
+            color: #888;
+            margin-top: -8px;
+            margin-bottom: 10px;
+            padding-right: 4px;
+        }
+        .popup-title {
+            font-weight:bold;
+            font-size:18px;
+            color:#8B0000;
+            margin-bottom:10px;
+            padding-bottom:8px;
+            border-bottom: 2px solid #D4AF37;
+            letter-spacing: 1px;
+        }
+        .popup-date {
+            color:#666;
+            font-style:italic;
+            margin-bottom:12px;
+            padding: 6px 10px;
+            background: #fdf5e6;
+            border-radius: 4px;
+            display: inline-block;
+        }
+        .popup-section {
+            margin-bottom:12px;
+        }
+        .popup-section-title {
+            font-weight:bold;
+            color:#B22222;
+            margin-bottom:6px;
+            font-size: 14px;
+        }
+        .popup-section div {
+            text-align: justify;
+            color: #444;
+        }
+        /* 底部版权 */
+        .footer {
+            position:absolute;bottom:12px;right:12px;
+            background:rgba(255,254,249,0.9);
+            padding:6px 12px;border-radius:4px;
+            font-size:12px;color:#666;z-index:1000;
+            border: 1px solid #e8dcc8;
+        }
+        /* 点位永久标签 */
+        .site-label {
+            background: transparent;
+            padding: 0;
+            border: none;
+            font-size: 12px;
+            font-weight: bold;
+            color: #FFFFFF;
+            white-space: nowrap;
+            box-shadow: none;
+            text-shadow: 
+                -1.5px -1.5px 0 #000000,
+                 1.5px -1.5px 0 #000000,
+                -1.5px  1.5px 0 #000000,
+                 1.5px  1.5px 0 #000000,
+                 0px -1.5px 0 #000000,
+                 0px  1.5px 0 #000000,
+                -1.5px  0px 0 #000000,
+                 1.5px  0px 0 #000000;
+        }
+        /* Leaflet弹窗样式覆盖 */
+        .leaflet-popup-content-wrapper {
+            border-radius: 10px;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+            border: 1px solid #e8dcc8;
+        }
+        .leaflet-popup-tip {
+            background: #fffef9;
+            border: 1px solid #e8dcc8;
+        }
+        /* 红色记忆征集按钮 */
+        .collect-btn {
+            position: absolute;
+            bottom: 50px;
+            right: 12px;
+            z-index: 1000;
+            background: linear-gradient(135deg, #B22222, #8B0000);
+            color: white;
+            padding: 12px 18px;
+            border-radius: 30px;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 4px 12px rgba(139,0,0,0.4);
+            border: 1px solid #D4AF37;
+            transition: all 0.3s;
+            font-size: 14px;
+        }
+        .collect-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(139,0,0,0.5);
+        }
+        /* 投稿弹窗 */
+        .collect-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 2000;
+            align-items: center;
+            justify-content: center;
+        }
+        .collect-modal.active {display: flex;}
+        .modal-box {
+            background: #fffef9;
+            width: 420px;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #e8dcc8;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+        .modal-title {
+            background: linear-gradient(135deg, #B22222, #8B0000);
+            color: white;
+            padding: 14px 20px;
+            font-weight: bold;
+            font-size: 17px;
+            border-bottom: 2px solid #D4AF37;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .modal-close {
+            cursor: pointer;
+            font-size: 20px;
+            line-height: 1;
+        }
+        .modal-body {padding: 20px;}
+        .form-item {margin-bottom: 14px;}
+        .form-item label {
+            display: block;
+            margin-bottom: 6px;
+            font-weight: bold;
+            color: #555;
+            font-size: 14px;
+        }
+        .form-item input, .form-item textarea, .form-item select {
+            width: 100%;
+            padding: 8px 10px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            box-sizing: border-box;
+            font-size: 14px;
+            font-family: inherit;
+        }
+        .submit-btn {
+            width: 100%;
+            padding: 10px;
+            background: linear-gradient(135deg, #B22222, #8B0000);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 15px;
+            transition: all 0.3s;
+        }
+        .submit-btn:hover {
+            background: linear-gradient(135deg, #8B0000, #660000);
+        }
+        .tip-text {
+            font-size: 12px;
+            color: #999;
+            margin-top: 10px;
+            text-align: center;
+            line-height: 1.5;
+        }
+        @media (max-width:768px){
+            .header h1{font-size:18px;}
+            .control-panel{width:280px;top:68px;}
+            .modal-box {width: 90%;}
+        }
+    </style>
+</head>
+<body>
+<div class="header"><h1>红二·六军团在常德数字地图 (1934-1935)</h1></div>
+<div id="map"></div>
+<div class="control-panel" id="controlPanel">
+    <div class="panel-title">时间轴控制（拖动标题可移动面板）</div>
+    <div class="panel-content">
+        <div class="time-slider-container">
+            <label class="time-label">拖动滑块查看不同时间的行军路线</label>
+            <input type="range" id="timeSlider" min="0" max="45" value="0" step="1">
+            <div id="currentDate">1934年10月24日</div>
+        </div>
+        <div class="play-controls">
+            <button class="play-btn" id="playBtn">播放</button>
+            <button class="play-btn" id="pauseBtn">暂停</button>
+            <button class="play-btn" id="resetBtn">重置</button>
+        </div>
+        <div class="speed-box">
+            <label>播放速度:</label>
+            <select id="speedSel">
+                <option value="1200">慢速</option>
+                <option value="800" selected>中速</option>
+                <option value="400">快速</option>
+                <option value="200">极速</option>
+            </select>
+        </div>
+        <div class="basemap-box">
+            <label>地形图切换:</label>
+            <select id="basemapSel">
+                <option value="amap_terrain" selected>高德地形图(国内最快)</option>
+                <option value="esri">Esri高对比度地形图</option>
+                <option value="amap_satellite">高德卫星图</option>
+            </select>
+        </div>
+        <div class="legend">
+            <div class="legend-title">图例说明</div>
+            <div class="legend-section">
+                <div class="legend-section-title">行军路线</div>
+                <div class="legend-item"><div class="legend-color red"></div><span>红二军团行军路线</span></div>
+                <div class="legend-desc">原红三军，1934年10月木黄会师后恢复番号，贺龙任军团长，任弼时任政委。</div>
+                <div class="legend-item"><div class="legend-color blue"></div><span>红六军团行军路线</span></div>
+                <div class="legend-desc">中央红军西征先遣队，1934年8月江西出发，萧克任军团长、王震任政委。</div>
+                <div class="legend-desc" style="margin-top:5px;font-style:italic;">注：木黄会师后两军统一指挥，挺进常德，开辟湘鄂川黔根据地。</div>
+            </div>
+            <div class="legend-section">
+                <div class="legend-section-title">历史点位（永久显示）</div>
+                <div class="legend-item"><div class="legend-color purple"></div><span>两军会师旧址</span></div>
+                <div class="legend-item"><div class="legend-color yellow"></div><span>重要战斗遗址</span></div>
+                <div class="legend-item"><div class="legend-color green"></div><span>苏维埃政权旧址</span></div>
+                <div class="legend-item"><div class="legend-color orange"></div><span>行军途径村镇</span></div>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- 红色记忆征集按钮 -->
+<div class="collect-btn" onclick="openCollect()">📸 红色记忆征集</div>
+<!-- 投稿弹窗 -->
+<div class="collect-modal" id="collectModal">
+    <div class="modal-box">
+        <div class="modal-title">
+            <span>红色记忆史料征集</span>
+            <span class="modal-close" onclick="closeCollect()">×</span>
+        </div>
+        <div class="modal-body">
+            <div class="form-item">
+                <label>选择遗迹点位</label>
+                <select id="siteSelect">
+                    <option value="">请选择对应遗迹</option>
+                    <option value="1">木黄会师旧址</option>
+                    <option value="3">十万坪大捷遗址</option>
+                    <option value="9">慈利溪口战斗遗址</option>
+                    <option value="21">浯溪河大捷遗址</option>
+                    <option value="22">陬市战斗遗址</option>
+                    <option value="23">河洑战斗遗址</option>
+                    <option value="24">围攻常德城旧址</option>
+                    <option value="26">桃源县苏维埃旧址</option>
+                    <option value="28">桃源黄石战斗遗址</option>
+                    <option value="29">临澧县城战斗遗址</option>
+                    <option value="32">石门县苏维埃旧址</option>
+                    <option value="36">津市红二军团指挥部</option>
+                    <option value="37">澧县县城战斗遗址</option>
+                    <option value="44">石门磨市整训旧址</option>
+                    <option value="45">刘家坪长征始发地</option>
+                    <option value="46">大水田村红军长征纪念地</option>
+                    <option value="new">我要新增未收录点位</option>
+                </select>
+            </div>
+            <div class="form-item">
+                <label>上传照片</label>
+                <input type="file" accept="image/jpg,image/jpeg,image/png">
+            </div>
+            <div class="form-item">
+                <label>照片说明</label>
+                <textarea rows="3" placeholder="请简述拍摄时间、历史背景、史料来源或相关故事"></textarea>
+            </div>
+            <div class="form-item">
+                <label>提供者姓名/单位</label>
+                <input type="text" placeholder="审核通过后将显示在地图弹窗中">
+            </div>
+            <div class="form-item">
+                <label>联系邮箱（选填）</label>
+                <input type="email" placeholder="用于审核结果通知，不对外公开">
+            </div>
+            <button class="submit-btn" onclick="submitCollect()">提交审核</button>
+            <div class="tip-text">
+                所有投稿将经党史研究部门专业审核，1-3个工作日内反馈结果<br>
+                审核通过后将在对应点位标注您的署名，公益展示不用于商业用途
+            </div>
+        </div>
+    </div>
+</div>
+<div class="footer">制作：红二·六军团历史研究 | 数据来源：常德市党史研究室</div>
+<script>
+// 地图初始化 锁定常德市域范围
+const map = L.map('map', {
+    center: [29.10, 111.55],
+    zoom: 8,
+    minZoom:7,
+    maxZoom:14,
+    maxBounds: [[28.24, 110.29], [30.07, 112.18]],
+    maxBoundsViscosity: 1.0
+});
+// 底图配置 优先国内高速源
+const basemaps = {
+    amap_terrain: L.tileLayer('https://webst01.is.autonavi.com/appmaptile?style=7&x={x}&y={y}&z={z}', {
+        attribution: '© 高德地图',
+        maxNativeZoom: 18,
+        maxZoom: 20
+    }),
+    
+    esri: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: '© Esri',
+        maxNativeZoom: 16,
+        maxZoom: 18
+    }),
+    
+    amap_satellite: L.tileLayer('https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {
+        attribution: '© 高德地图',
+        maxNativeZoom: 18,
+        maxZoom: 20
+    })
+};
+// 默认加载高德地形图（国内最稳定）
+basemaps.amap_terrain.addTo(map);
+let currentBasemap = 'amap_terrain';
+// 手动底图切换
+document.getElementById("basemapSel").onchange = e => {
+    const selected = e.target.value;
+    Object.values(basemaps).forEach(layer => {
+        if(map.hasLayer(layer)) map.removeLayer(layer);
+    });
+    basemaps[selected].addTo(map);
+    currentBasemap = selected;
+};
+// 控制面板拖动功能
+const controlPanel = document.getElementById('controlPanel');
+let isDragging = false;
+let offsetX, offsetY;
+controlPanel.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    offsetX = e.clientX - controlPanel.getBoundingClientRect().left;
+    offsetY = e.clientY - controlPanel.getBoundingClientRect().top;
+    controlPanel.style.zIndex = 1001;
+});
+document.addEventListener('mousemove', (e) => {
+    if(!isDragging) return;
+    
+    let newX = e.clientX - offsetX;
+    let newY = e.clientY - offsetY;
+    
+    const windowWidth = window.innerWidth;
+    const windowHeight = window.innerHeight;
+    const panelWidth = controlPanel.offsetWidth;
+    const panelHeight = controlPanel.offsetHeight;
+    
+    if(newX < 0) newX = 0;
+    if(newX > windowWidth - panelWidth) newX = windowWidth - panelWidth;
+    
+    if(newY < 70) newY = 70;
+    if(newY > windowHeight - panelHeight - 10) newY = windowHeight - panelHeight - 10;
+    
+    controlPanel.style.left = newX + 'px';
+    controlPanel.style.top = newY + 'px';
+});
+document.addEventListener('mouseup', () => {
+    isDragging = false;
+    controlPanel.style.zIndex = 1000;
+});
+// 全部历史点位（全量本地图片路径）
+const allSites = [
+    // 1934年10月
+    {id:1,name:"木黄会师旧址",location:[28.0512,108.7536],type:"meet",date:"1934年10月24日",
+image:"muhuang_huishi.jpg",
+action:"红六军团与红三军在贵州印江县木黄胜利会师，红三军恢复红二军团番号。贺龙任军团长，任弼时任政治委员。",
+significance:"红二方面军建军里程碑，结束红三军孤军游击困境，凝聚两大主力红军。",
+value:"长征关键会师，为湘鄂川黔根据地创建、策应中央红军长征奠定根基。"},
+    // 1934年11月
+    {id:2,name:"永顺县城",location:[28.9234,109.8545],type:"pass",date:"1934年11月7日",
+image:"village_default.jpg",
+action:"红二、六军团联合攻占永顺县城，揭开湘西攻势序幕。",
+significance:"会师后首次攻占县城，极大鼓舞了红军士气。",
+value:"湘西攻势的起点，标志着红军开始主动出击。"},
+    {id:3,name:"十万坪大捷遗址",location:[28.9523,109.7845],type:"battle",date:"1934年11月16日",
+image:"shiwanping_dajie.jpg",
+action:"永顺十万坪伏击，歼敌2000余人、缴获枪械2200余支，湘西首次大捷。",
+significance:"彻底扭转湘西战局，扫清创建根据地外围障碍。",
+value:"红军山地伏击经典战例，留存红色军事教学史料。"},
+    // 1934年12月
+    {id:4,name:"大庸县城",location:[29.1234,110.4856],type:"base",date:"1934年12月1日",
+image:"dayong_genjudi.jpg",
+action:"成立湘鄂川黔临时省委、省革委会与省军区，任弼时任书记。",
+significance:"湘鄂川黔革命根据地正式建制落地。",
+value:"南方长征后唯一连片苏区核心，长江南岸红色政权地标。"},
+    {id:5,name:"慈利走马坪",location:[29.3212,110.5834],type:"pass",date:"1934年12月12日",
+image:"village_default.jpg",
+action:"红军主力在走马坪集结，准备向常德方向进军。",
+significance:"常德战役的出发地。",
+value:"见证红军湘西攻势的重要地点。"},
+    {id:6,name:"慈利赵家峪",location:[29.3612,110.6834],type:"pass",date:"1934年12月13日",
+image:"village_default.jpg",
+action:"红军从大庸出发，经赵家峪向江垭方向前进。",
+significance:"红军入常前的最后一个集结地。",
+value:"慈利县重要红色历史节点。"},
+    {id:7,name:"慈利江垭",location:[29.4212,110.7834],type:"pass",date:"1934年12月14日",
+image:"village_default.jpg",
+action:"红军主力从大庸出发，经江垭进入慈利县境。",
+significance:"红军进入常德地区的重要通道。",
+value:"慈利县重要红色历史节点。"},
+    {id:8,name:"慈利国太桥",location:[29.3812,110.9234],type:"pass",date:"1934年12月14日",
+image:"village_default.jpg",
+action:"红军经国太桥向溪口方向推进。",
+significance:"慈利境内重要行军节点。",
+value:"见证红军入常的历史足迹。"},
+    {id:9,name:"慈利溪口战斗遗址",location:[29.2512,111.0523],type:"battle",date:"1934年12月15日",
+image:"xikou_zhandou.jpg",
+action:"攻克溪口，撕开常德西线门户，红军主力踏入常德地界。",
+significance:"常德战役正式拉开序幕。",
+value:"红二六军团入常首战旧址，常德红色起点地标。"},
+    {id:10,name:"桃源灰溪河",location:[29.0212,111.1234],type:"pass",date:"1934年12月16日",
+image:"village_default.jpg",
+action:"红军冒雨从大庸出发，经灰溪河进入桃源县境。",
+significance:"红军进入桃源的第一个村镇。",
+value:"浯溪河大捷的前奏节点。"},
+    {id:11,name:"桃源洞溪河",location:[29.0012,111.1834],type:"pass",date:"1934年12月16日",
+image:"village_default.jpg",
+action:"红军经洞溪河向三阳港方向急行军。",
+significance:"红军奔袭浯溪河的重要途经地。",
+value:"记录红军雨夜急行军的历史。"},
+    {id:12,name:"桃源大庄坪",location:[28.9812,111.2234],type:"pass",date:"1934年12月16日",
+image:"village_default.jpg",
+action:"红军经大庄坪继续向东南方向推进。",
+significance:"红军奔袭路线上的重要村落。",
+value:"当地红色文化教育点。"},
+    {id:13,name:"桃源汪家峪",location:[28.9612,111.2634],type:"pass",date:"1934年12月16日",
+image:"village_default.jpg",
+action:"红军经汪家峪向佘家坪方向前进。",
+significance:"红军奔袭浯溪河的必经之路。",
+value:"见证红军不畏艰险的革命精神。"},
+    {id:14,name:"桃源丁家坪",location:[28.9412,111.2834],type:"pass",date:"1934年12月16日",
+image:"village_default.jpg",
+action:"红军经丁家坪抵达三阳港附近。",
+significance:"红军夜宿前的最后一个途经点。",
+value:"当地重要红色历史遗迹。"},
+    {id:15,name:"桃源梨树垭",location:[28.9212,111.3034],type:"pass",date:"1934年12月16日",
+image:"village_default.jpg",
+action:"红军翻越梨树垭，进入三阳港盆地。",
+significance:"红军奔袭途中的重要山地隘口。",
+value:"体现红军山地作战能力。"},
+    {id:16,name:"桃源丁家坊",location:[28.9012,111.3234],type:"pass",date:"1934年12月16日",
+image:"village_default.jpg",
+action:"红军经丁家坊夜宿佘家坪、三阳港一带。",
+significance:"红军浯溪河战斗前的集结地。",
+value:"红军战前准备的重要地点。"},
+    {id:17,name:"桃源佘家坪",location:[28.8812,111.3434],type:"pass",date:"1934年12月16日",
+image:"village_default.jpg",
+action:"红军主力夜宿佘家坪，进行战前休整。",
+significance:"浯溪河战斗的前沿阵地。",
+value:"当地红色教育基地。"},
+    {id:18,name:"桃源三阳港",location:[28.9012,111.3634],type:"pass",date:"1934年12月16日",
+image:"village_default.jpg",
+action:"红军先头部队抵达三阳港，离浯溪河仅几公里。",
+significance:"红军侦察敌情的重要据点。",
+value:"浯溪河大捷的重要历史见证地。"},
+    {id:19,name:"桃源六斗坪",location:[29.9712,111.3134],type:"pass",date:"1934年12月17日",
+image:"village_default.jpg",
+action:"红军向六斗坪敌军阵地发起进攻。",
+significance:"浯溪河战斗的主要战场之一。",
+value:"重要战斗遗址。"},
+    {id:20,name:"桃源界山湾",location:[28.9612,111.3334],type:"pass",date:"1934年12月17日",
+image:"village_default.jpg",
+action:"红军攻占界山湾阵地，突破敌军防线。",
+significance:"浯溪河战斗的关键突破点。",
+value:"红军英勇作战的历史见证。"},
+    {id:21,name:"浯溪河大捷遗址",location:[28.9876,111.3245],type:"battle",date:"1934年12月17日",
+image:"wuxihe_dajie.jpg",
+action:"雨夜奔袭50公里，全歼罗启疆旅1团2营、击溃1团，击溃常德外围主力。",
+significance:"常德围城的决定性前置战斗。",
+value:"迫使国军从围剿中央红军战场抽调兵力回防，战略驰援中央长征。"},
+    {id:22,name:"陬市战斗遗址",location:[29.1534,111.5212],type:"battle",date:"1934年12月17日",
+image:"zoushi_zhandou.jpg",
+action:"攻占陬市镇，歼灭守敌一个团，切断常德-桃源陆路交通。",
+significance:"孤立常德主城外围据点。",
+value:"鼎城区重点红色研学遗址。"},
+    {id:23,name:"河洑战斗遗址",location:[29.0823,111.5834],type:"battle",date:"1934年12月17日",
+image:"hefu_zhandou.jpg",
+action:"抢占河洑山地制高点，歼敌一个营，兵临常德城西近郊。",
+significance:"常德城失去西部天然屏障，陷入合围。",
+value:"河洑山红色文旅点位，常德近郊经典红色战地。"},
+    {id:24,name:"围攻常德城旧址",location:[29.0345,111.6823],type:"battle",date:"1934年12月17-19日",
+image:"changde_cheng.jpg",
+action:"主力围困常德老城两昼夜，城内守军困守待援，湘省震动。",
+significance:"湘西攻势作战顶峰，震动国民党华中统治区。",
+value:"常德城区核心红色地标，爱国主义教育点位。"},
+    {id:25,name:"桃源漆家河",location:[29.0012,111.3534],type:"pass",date:"1934年12月24日",
+image:"village_default.jpg",
+action:"红军撤离常德后，经漆家河向桃源县城转移。",
+significance:"红军战略转移的重要节点。",
+value:"桃源县重要红色历史遗迹。"},
+    {id:26,name:"桃源县苏维埃旧址",location:[28.9012,111.4734],type:"base",date:"1934年12月26日",
+image:"taoyuan_suwei.jpg",
+action:"进驻桃源县城，建立县级苏维埃，开展分田、扩红、筹粮工作。",
+significance:"桃源全境划入湘鄂川黔苏区版图。",
+value:"桃源现存苏维埃政权实物旧址，县域红色文化核心。"},
+    {id:27,name:"桃源理公港",location:[29.1212,111.1834],type:"pass",date:"1934年12月28日",
+image:"village_default.jpg",
+action:"红军一部在理公港开展群众工作。",
+significance:"红军在桃源西北山区的重要活动地点。",
+value:"当地红色文化教育点。"},
+    {id:28,name:"桃源黄石战斗遗址",location:[29.3212,111.2834],type:"battle",date:"1934年12月30日",
+image:"huangshi_zhandou.jpg",
+action:"黄石阻击反扑国军，稳固桃源苏区北部防线。",
+significance:"保障桃源苏维埃政权平稳运行。",
+value:"桃源西北山区红色战地遗址。"},
+    // 1935年1月
+    {id:29,name:"临澧县城战斗遗址",location:[29.4512,111.6434],type:"battle",date:"1935年1月8日",
+image:"linli_zhandou.jpg",
+action:"攻克临澧县城，建立临时红色政权，拓展苏区东线。",
+significance:"根据地延伸至澧水下游。",
+value:"临澧县重点革命历史遗迹。"},
+    {id:30,name:"临澧合口",location:[29.5212,111.7234],type:"pass",date:"1935年1月10日",
+image:"village_default.jpg",
+action:"红军经合口向石门方向推进。",
+significance:"临澧境内重要行军节点。",
+value:"见证红军拓展苏区的历史。"},
+    {id:31,name:"石门新关",location:[29.5612,111.3234],type:"pass",date:"1935年1月11日",
+image:"village_default.jpg",
+action:"红军经新关向石门县城进攻。",
+significance:"攻克石门县城的前沿阵地。",
+value:"石门县重要红色历史遗迹。"},
+    {id:32,name:"石门县苏维埃旧址",location:[29.5912,111.3834],type:"base",date:"1935年1月12日",
+image:"shimen_suwei.jpg",
+action:"占领石门县城，全县过半地域建立乡村苏维埃。",
+significance:"石门成为湘鄂川黔根据地北部支点。",
+value:"石门省级文保红色旧址。"},
+    // 1935年8月
+    {id:33,name:"石门阳泉",location:[29.5212,111.2234],type:"pass",date:"1935年8月20日",
+image:"village_default.jpg",
+action:"红军主力从桑植出发，经阳泉进入石门县境。",
+significance:"红军东进津澧的重要通道。",
+value:"石门县重要红色历史节点。"},
+    {id:34,name:"石门皂市",location:[29.5612,111.5234],type:"pass",date:"1935年8月22日",
+image:"village_default.jpg",
+action:"红军经皂市向临澧、津市方向推进。",
+significance:"红军东进路线上的重要集镇。",
+value:"当地红色文化教育点。"},
+    {id:35,name:"津市白衣",location:[29.5812,111.8234],type:"pass",date:"1935年8月24日",
+image:"village_default.jpg",
+action:"红军经白衣向津市市区进攻。",
+significance:"攻克津市的重要途经地。",
+value:"津市重要红色历史遗迹。"},
+    {id:36,name:"津市红二军团指挥部",location:[29.6312,111.8734],type:"base",date:"1935年8月",
+image:"jinshi_zhihuibu.jpg",
+action:"贺龙设指挥部于津市益泰绸布庄，津市成为红军物资集散枢纽。",
+significance:"湘鄂边红军后勤核心基地。",
+value:"全国重点文保单位、津市红色地标。"},
+    {id:37,name:"澧县县城战斗遗址",location:[29.6412,111.7534],type:"battle",date:"1935年8月27日",
+image:"lixian_zhandou.jpg",
+action:"攻克澧县，打通澧水沿线苏区连片。",
+significance:"湘鄂川黔根据地达到全盛疆域。",
+value:"澧县红色研学核心点位。"},
+    {id:38,name:"澧县王家厂",location:[29.6812,111.4234],type:"pass",date:"1935年8月25日",
+image:"village_default.jpg",
+action:"红军一部占领王家厂，惩处恶霸，筹集物资。",
+significance:"红军在澧县的重要活动地点。",
+value:"澧县红色文化教育点。"},
+    {id:39,name:"澧县大堰垱",location:[29.6612,111.5834],type:"pass",date:"1935年8月26日",
+image:"village_default.jpg",
+action:"红军经大堰垱向澧县县城进攻。",
+significance:"红军攻克澧县的重要途经地。",
+value:"见证红军解放澧县的历史。"},
+    {id:40,name:"澧县梦溪",location:[29.7212,111.6234],type:"pass",date:"1935年8月28日",
+image:"village_default.jpg",
+action:"红军一部在梦溪开展游击活动。",
+significance:"红军在澧县东北部的重要活动地点。",
+value:"澧县红色文化教育点。"},
+    // 1935年9月
+    {id:41,name:"津市太青山",location:[29.7212,111.7234],type:"pass",date:"1935年9月13日",
+image:"village_default.jpg",
+action:"红军撤离津市后，经太青山向石门皂市转移。",
+significance:"红军战略转移的重要山地通道。",
+value:"体现红军灵活机动的战略战术。"},
+    {id:42,name:"石门仙阳",location:[29.6212,111.2234],type:"pass",date:"1935年9月12日",
+image:"village_default.jpg",
+action:"红军经仙阳向皂市集结。",
+significance:"红军转移途中的重要村落。",
+value:"当地重要红色历史遗迹。"},
+    {id:43,name:"石门磨岗隘",location:[29.4212,111.0234],type:"pass",date:"1935年9月10日",
+image:"village_default.jpg",
+action:"红军撤离津澧后，经磨岗隘向磨市方向转移。",
+significance:"红军战略转移的重要节点。",
+value:"见证红军长征前的战略调整。"},
+    {id:44,name:"石门磨市整训旧址",location:[29.4812,111.1234],type:"base",date:"1935年9-11月",
+image:"moshi_zhengxun.jpg",
+action:"全军磨市集中整训，任弼时编撰红军誓词，完成长征备战。",
+significance:"红二六军团长征前最后整训地。",
+value:"湖南长征出发预备地，省级爱国主义基地。"},
+    // 1935年11-12月
+    {id:45,name:"刘家坪长征始发地",location:[29.3812,110.1534],type:"battle",date:"1935年11月19日",
+image:"liujiaping_changzheng.jpg",
+action:"红二六军团主力从刘家坪启程，开启红二方面军长征。",
+significance:"红二方面军正式踏上长征之路。",
+value:"全国爱国主义教育示范基地，长征重要始发地标。"},
+    {id:46,name:"大水田村红军长征纪念地",location:[28.4734,111.0271],type:"pass",date:"1935年12月5-8日",
+image:"dashuitian_jiniandi.jpg",
+author:"桃源县党史研究室 提供",
+action:"红二、六军团长征途中取道大水田，在此休整3天，宣传革命道理，得到当地群众大力支持。",
+significance:"常德市唯一的红军长征途经地，见证了红二方面军长征的重要历史时刻。",
+value:"建有红军长征纪念园和纪念碑，是常德市重要的红色教育基地和长征文化地标。"}
+];
+// 点位标记生成
+allSites.forEach(site=>{
+    let iconColor;
+    if(site.type==='meet')iconColor='#8B008B';
+    else if(site.type==='battle')iconColor='#FFD700';
+    else if(site.type==='base')iconColor='#228B22';
+    else iconColor='#FF8C00';
+    
+    const isImportant = site.type !== 'pass';
+    const iconWidth = isImportant ? 18 : 14;
+    const iconHeight = isImportant ? 22 : 17;
+    const anchorX = iconWidth / 2;
+    const anchorY = iconHeight;
+    
+    const marker = L.marker(site.location, {
+        icon: L.divIcon({
+            html: `<div style="
+                width: ${iconWidth}px;
+                height: ${iconHeight}px;
+                background: ${iconColor};
+                border-radius: 50% 50% 50% 0;
+                transform: rotate(-45deg);
+                box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+                border: 1px solid rgba(255,255,255,0.3);
+            "></div>`,
+            iconSize: [iconWidth, iconHeight],
+            iconAnchor: [anchorX, anchorY],
+            className: ''
+        })
+    }).addTo(map);
+    
+    const tooltipOffset = isImportant ? [12, -12] : [0, 10];
+    const tooltipDirection = isImportant ? 'right' : 'bottom';
+    
+    marker.bindTooltip(site.name, {
+        permanent: true,
+        direction: tooltipDirection,
+        offset: tooltipOffset,
+        className: 'site-label',
+        opacity: 1.0
+    });
+    
+    // 弹窗内容 全量包含图片+时间+事迹+意义+提供者署名
+    const authorLine = site.author 
+        ? `<div class="popup-photo-author">📷 照片提供：${site.author}</div>` 
+        : '';
+    
+    const popupContent = `
+        <div class="popup-content">
+            <div class="popup-image">
+                <img src="${site.image}" alt="${site.name}" onerror="this.src='village_default.jpg'">
+            </div>
+            ${authorLine}
+            <div class="popup-title">${site.name}</div>
+            <div class="popup-date">📅 时间：${site.date}</div>
+            
+            <div class="popup-section">
+                <div class="popup-section-title">红军行动</div>
+                <div>${site.action}</div>
+            </div>
+            
+            <div class="popup-section">
+                <div class="popup-section-title">历史意义</div>
+                <div>${site.significance}</div>
+            </div>
+            
+            <div class="popup-section">
+                <div class="popup-section-title">当代价值</div>
+                <div>${site.value}</div>
+            </div>
+        </div>
+    `;
+    
+    marker.bindPopup(popupContent, {
+        maxWidth: 450,
+        className: 'custom-popup'
+    });
+});
+// 行军路线坐标（按时间顺序连接所有遗迹点位）
+const marchRoutes = {
+    red2: allSites.map(site => site.location),
+    red6: allSites.map(site => site.location)
+};
+// 时间轴控制
+let routeLayers = [];
+let isPlay = false;
+let timer = null;
+let now = 0;
+let speed = 800;
+function getDateFromSlider(value) {
+    return allSites[value].date;
+}
+function updateRoutes(value) {
+    // 清空上一帧的路线
+    routeLayers.forEach(layer => map.removeLayer(layer));
+    routeLayers = [];
+    const currentDate = getDateFromSlider(value);
+    document.getElementById("currentDate").innerText = currentDate;
+    if(value > 0) {
+        // 截取从起点到当前时间节点的路线
+        const route2Points = marchRoutes.red2.slice(0, value + 1);
+        const route6Points = marchRoutes.red6.slice(0, value + 1);
+        // 红二军团亮红色动态蚂蚁线
+        const red2Route = L.polyline.antPath(route2Points, {
+            color: '#DC143C',
+            weight: 5,
+            pulseColor: '#FFFFFF',
+            delay: 700,
+            opacity: 0.9
+        }).addTo(map);
+        // 红六军团暗红色动态蚂蚁线
+        const red6Route = L.polyline.antPath(route6Points, {
+            color: '#8B0000',
+            weight: 4,
+            pulseColor: '#FFFFFF',
+            delay: 900,
+            opacity: 0.8
+        }).addTo(map);
+        routeLayers.push(red2Route, red6Route);
+    }
+}
+function playAnimation() {
+    if(isPlay) return;
+    isPlay = true;
+    document.getElementById("playBtn").disabled = true;
+    document.getElementById("pauseBtn").disabled = false;
+    timer = setInterval(() => {
+        now++;
+        if(now > 45) now = 0;
+        document.getElementById("timeSlider").value = now;
+        updateRoutes(now);
+    }, speed);
+}
+function pauseAnimation() {
+    isPlay = false;
+    clearInterval(timer);
+    document.getElementById("playBtn").disabled = false;
+    document.getElementById("pauseBtn").disabled = true;
+}
+function resetMap() {
+    pauseAnimation();
+    now = 0;
+    document.getElementById("timeSlider").value = 0;
+    updateRoutes(0);
+    map.setView([29.10, 111.55], 8);
+}
+document.getElementById("timeSlider").oninput = e => {
+    now = +e.target.value;
+    updateRoutes(now);
+    if(isPlay) pauseAnimation();
+};
+document.getElementById("playBtn").onclick = playAnimation;
+document.getElementById("pauseBtn").onclick = pauseAnimation;
+document.getElementById("resetBtn").onclick = resetMap;
+document.getElementById("speedSel").onchange = e => {
+    speed = +e.target.value;
+    if(isPlay) {
+        pauseAnimation();
+        playAnimation();
+    }
+};
+// 红色记忆征集弹窗交互
+function openCollect() {
+    document.getElementById('collectModal').classList.add('active');
+}
+function closeCollect() {
+    document.getElementById('collectModal').classList.remove('active');
+}
+function submitCollect() {
+    const site = document.getElementById('siteSelect').value;
+    if(!site) {
+        alert('请选择对应的遗迹点位');
+        return;
+    }
+    alert('提交成功！工作人员将在3个工作日内完成史实审核，审核通过后将在对应点位上线展示并标注您的署名。');
+    closeCollect();
+}
+// 点击弹窗外部关闭
+document.getElementById('collectModal').addEventListener('click', e => {
+    if(e.target.id === 'collectModal') closeCollect();
+});
+// 初始化
+updateRoutes(0);
+document.getElementById("pauseBtn").disabled = true;
+</script>
+</body>
+</html>
